@@ -46,6 +46,16 @@ jobs:
             "$root/build/bin/Release/vst3_check" "$bundle" input.wav "$variant.csv" --class "$variant"
             diff -u expected_events.csv "$variant.csv"
           done
+          previous=FX.csv
+          for style in 1 2 3; do
+            "$root/build/bin/Release/vst3_check" "$bundle" input.wav "style-$style.csv" --style "$style"
+            test "$(wc -l < "style-$style.csv")" -gt 1
+            if cmp -s "$previous" "style-$style.csv"; then
+              echo "Style $style produced the same MIDI as the previous style."
+              exit 1
+            fi
+            previous="style-$style.csv"
+          done
 
           ditto -c -k --keepParent "$bundle" "$root/build/drum_along-macos-arm64.zip"
       - uses: actions/upload-artifact@v4
