@@ -12,11 +12,17 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
-#ifdef _WIN32
+#if defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+#include "public.sdk/source/main/moduleinit.h"
+#include <CoreFoundation/CoreFoundation.h>
+#include <limits.h>
 #endif
 
 using namespace Steinberg;
@@ -30,12 +36,10 @@ namespace {
  * @brief Folder that holds the bundled weights:
  *        drum_along.vst3/Contents/Resources/weights/
  *
- * The binary lives in drum_along.vst3/Contents/x86_64-win/, so the resources
- * are one level up. Returns an empty string if the path cannot be found; the
- * engine then falls back to its built-in hand-written weights.
+ * Returns an empty path if the host's plug-in bundle cannot be located.
  */
-std::string bundledWeightsDir() {
-#ifdef _WIN32
+std::filesystem::path bundledWeightsDir() {
+#if defined(_WIN32)
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCWSTR>(&bundledWeightsDir), &module)) {
@@ -46,16 +50,29 @@ std::string bundledWeightsDir() {
     if (n == 0 || n >= sizeof(path)) {
         return {};
     }
-    std::string p(path, n);
-    const size_t binDir = p.find_last_of("\\/");
-    if (binDir == std::string::npos) {
+    const std::filesystem::path executable(std::string(path, n));
+    const auto contents = executable.parent_path().parent_path();
+    if (contents.empty()) {
         return {};
     }
-    const size_t contents = p.find_last_of("\\/", binDir - 1);
-    if (contents == std::string::npos) {
+    return contents / "Resources" / "weights";
+#elif defined(__APPLE__)
+    // The VST3 SDK stores the CFBundleRef supplied by the host at bundleEntry.
+    const CFBundleRef bundle = getPlatformModuleHandle();
+    if (!bundle) {
         return {};
     }
-    return p.substr(0, contents + 1) + "Resources\\weights\\";
+    const CFURLRef resources = CFBundleCopyResourcesDirectoryURL(bundle);
+    if (!resources) {
+        return {};
+    }
+    UInt8 path[PATH_MAX] = {};
+    const bool found = CFURLGetFileSystemRepresentation(resources, true, path, sizeof(path));
+    CFRelease(resources);
+    if (!found) {
+        return {};
+    }
+    return std::filesystem::path(reinterpret_cast<const char*>(path)) / "weights";
 #else
     return {};
 #endif
@@ -140,11 +157,14 @@ tresult PLUGIN_API DrumAlongProcessor::setupProcessing(ProcessSetup& setup) {
  */
 void DrumAlongProcessor::prepareEngine() {
     auto engine = std::make_unique<DrumAlongEngine>();
-    const std::string dir = bundledWeightsDir();
-    const std::string drummer = dir + "drummer.json";
+    const auto dir = bundledWeightsDir();
 
     std::string error;
-    bool ok = fileExists(drummer) && engine->prepare(sampleRate_, maxBlock_, drummer, &error);
+    bool ok = false;
+    if (!dir.empty()) {
+        const auto drummer = (dir / "drummer.json").string();
+        ok = fileExists(drummer) && engine->prepare(sampleRate_, maxBlock_, drummer, &error);
+    }
     if (!ok) {
         ok = engine->prepare(sampleRate_, maxBlock_);   // built-in defaults
     }
@@ -152,10 +172,12 @@ void DrumAlongProcessor::prepareEngine() {
         engine_.reset();
         return;
     }
-    for (int s = 1; s < kNumStyles; ++s) {
-        const std::string style = dir + "styles\\" + kStyleFiles[s];
-        if (!fileExists(style) || engine->addStyle(style, &error) < 0) {
-            break;   // Missing styles simply are not offered beyond this point.
+    if (!dir.empty()) {
+        for (int s = 1; s < kNumStyles; ++s) {
+            const auto style = (dir / "styles" / kStyleFiles[s]).string();
+            if (!fileExists(style) || engine->addStyle(style, &error) < 0) {
+                break;   // Missing styles simply are not offered beyond this point.
+            }
         }
     }
 

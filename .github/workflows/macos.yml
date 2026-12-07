@@ -1,0 +1,54 @@
+name: macOS VST3
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  apple-silicon:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build and run Steinberg's validator
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build --parallel 3 --target wav2mid drum_along vst3_check
+      - name: Verify the installed bundle
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/Plug Ins"
+          bundle="$scratch/Plug Ins/drum_along.vst3"
+          ditto build/VST3/Release/drum_along.vst3 "$bundle"
+          lipo -verify_arch arm64 "$bundle/Contents/MacOS/drum_along"
+          codesign --verify --strict "$bundle"
+          resources="$bundle/Contents/Resources"
+          test -s "$resources/moduleinfo.json"
+          for file in drummer.json beatnet.json styles/{rock,alt_rock,pop,jazz}.json; do
+            cmp "weights/$file" "$resources/weights/$file"
+          done
+
+          cd "$scratch"
+          python3 "$root/scripts/make_smoke_wav.py" input.wav
+          "$root/build/wav2mid" input.wav expected --weights "$root/weights/drummer.json"
+          "$root/build/wav2mid" input.wav fallback
+          test "$(wc -l < expected_events.csv)" -gt 1
+          if cmp -s expected_events.csv fallback_events.csv; then
+            echo "The fixture must distinguish bundled weights from built-in defaults."
+            exit 1
+          fi
+          for variant in FX Instrument; do
+            "$root/build/bin/Release/vst3_check" "$bundle" input.wav "$variant.csv" --class "$variant"
+            diff -u expected_events.csv "$variant.csv"
+          done
+
+          ditto -c -k --keepParent "$bundle" "$root/build/drum_along-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drum_along-macos-arm64
+          path: build/drum_along-macos-arm64.zip

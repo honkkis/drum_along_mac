@@ -39,7 +39,7 @@ Metronomes have no feel. Drum loops don't listen. This one does, and it never as
 2. Copy the `drum_along.vst3` folder into `C:\Program Files\Common Files\VST3`.
 3. Rescan plug-ins in your DAW.
 
-You need 64-bit Windows and a CPU with AVX2, which is nearly anything from the last decade. macOS and Linux builds don't exist yet.
+The upstream download requires 64-bit Windows and a CPU with AVX2. For Apple Silicon, see [Build and install on macOS](docs/MACOS.md).
 
 ## Plug it in
 
@@ -101,7 +101,7 @@ Good enough to jam with. Not a session drummer. The honest list:
 
 ## Build it yourself
 
-You need Visual Studio 2022 and CMake 3.25 or newer.
+On macOS, follow the [Apple Silicon build instructions](docs/MACOS.md). On Windows, you need Visual Studio 2022 and CMake 3.25 or newer.
 
 ```bash
 git clone --recursive https://github.com/Kemerd/drum_along
