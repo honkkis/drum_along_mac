@@ -61,6 +61,7 @@ private:
     double playNorm_    = 1.0;
     double styleNorm_   = 0.0;
     double offsetNorm_  = 0.5;    // 0 ms
+    double meterNorm_   = 0.0;
     double channelNorm_ = 9.0 / 15.0;   // MIDI channel 10
 };
 

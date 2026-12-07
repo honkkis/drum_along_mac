@@ -28,3 +28,9 @@ ditto build/VST3/Release/drum_along.vst3 \
 - The macOS CI job runs both classes through `vst3_check`, compares their MIDI events with `wav2mid`, and checks that all model and style files are present in the copied bundle. Its ZIP contains the locally signed build.
 
 For a public download, re-sign the finished bundle with Developer ID, package it with the license and third-party notices in a DMG, and notarize and staple the DMG. Verify the download on another Mac. [Apple notarization documentation](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
+## Time signatures
+
+Choose **Time Signature** in the generic REAPER plugin UI: 4/4 (default), 3/4, 6/8 or 12/8. Tempo is still detected from audio. Compound meters use dotted-quarter main beats; the existing neural model may confuse the pulse with subdivisions. The downbeat head is disabled outside 4/4; acoustic accents determine bar phase. Existing style/fill tables are adapted to each meter without changing the JSON schema. No automatic meter inference or retraining is included.
+
+Run `cmake --build build --target meter_test && ctest --test-dir build --output-on-failure` to test the grid. The CLI tools accept `--meter 6/8` (or any of the four signatures).

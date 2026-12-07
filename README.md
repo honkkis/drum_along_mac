@@ -64,6 +64,7 @@ The bundle has two plug-ins. Pick the one your DAW likes.
 | **Style** | Rock, Alt Rock, Pop or Jazz. |
 | **Timing Offset** | -50 to +50 ms. Go negative to cancel your drum plug-in's latency. |
 | **MIDI Channel** | 1 to 16. Default is 10, the General MIDI drum channel. |
+| **Time Signature** | Manual selection: 4/4 (default), 3/4, 6/8, 12/8. |
 
 ## How it works
 
@@ -96,7 +97,7 @@ Good enough to jam with. Not a session drummer. The honest list:
 - **The "&" still fools it.** A heavily syncopated riff can put it half a beat off.
 - **Intros are hard.** It can come in too early on a long drumless intro, or take its time on a short one.
 - **Tempo changes take a moment.** After a clean stop it finds the new tempo in about 7 seconds. Without a stop it takes longer, and keeps the old tempo until it's sure.
-- **It only knows 4/4.**
+- **Manual time signatures.** 4/4, 3/4, 6/8 and 12/8 are selectable. The learned beat model has not been retrained for non-4/4 meters; their tracking accuracy is experimental.
 - **It passes Steinberg's validator**, all 94 tests, but it hasn't been played in every DAW.
 
 ## Build it yourself

@@ -186,6 +186,7 @@ void DrumAlongProcessor::prepareEngine() {
     applyParameter(kParamPlay, playNorm_);
     applyParameter(kParamStyle, styleNorm_);
     applyParameter(kParamOffset, offsetNorm_);
+    applyParameter(kParamMeter, meterNorm_);
 }
 
 tresult PLUGIN_API DrumAlongProcessor::setActive(TBool state) {
@@ -215,6 +216,10 @@ void DrumAlongProcessor::applyParameter(ParamID id, double value) {
         case kParamOffset:
             offsetNorm_ = value;
             if (engine_) engine_->setOutputOffsetMs(static_cast<float>(offsetFromNorm(value)));
+            break;
+        case kParamMeter:
+            meterNorm_ = value;
+            if (engine_) engine_->setMeter(meterFromNorm(value));
             break;
         case kParamChannel:
             channelNorm_ = value;
@@ -312,7 +317,7 @@ tresult PLUGIN_API DrumAlongProcessor::process(ProcessData& data) {
 }
 
 // ===========================================================================
-// State: the four parameters, normalised, little endian
+// State: four legacy parameters followed by the optional meter, normalised, little endian
 // ===========================================================================
 
 tresult PLUGIN_API DrumAlongProcessor::setState(IBStream* state) {
@@ -320,9 +325,9 @@ tresult PLUGIN_API DrumAlongProcessor::setState(IBStream* state) {
         return kResultFalse;
     }
     IBStreamer s(state, kLittleEndian);
-    double v[kNumParams] = {playNorm_, styleNorm_, offsetNorm_, channelNorm_};
-    for (double& x : v) {
-        if (!s.readDouble(x)) {
+    double v[kNumParams] = {playNorm_, styleNorm_, offsetNorm_, channelNorm_, 0.0};
+    for (int i = 0; i < 4; ++i) {
+        if (!s.readDouble(v[i])) {
             return kResultFalse;
         }
     }
@@ -330,6 +335,8 @@ tresult PLUGIN_API DrumAlongProcessor::setState(IBStream* state) {
     applyParameter(kParamStyle, v[1]);
     applyParameter(kParamOffset, v[2]);
     applyParameter(kParamChannel, v[3]);
+    if (!s.readDouble(v[4])) v[4] = 0.0;
+    applyParameter(kParamMeter, v[4]);
     return kResultOk;
 }
 
@@ -342,6 +349,7 @@ tresult PLUGIN_API DrumAlongProcessor::getState(IBStream* state) {
     s.writeDouble(styleNorm_);
     s.writeDouble(offsetNorm_);
     s.writeDouble(channelNorm_);
+    s.writeDouble(meterNorm_);
     return kResultOk;
 }
 

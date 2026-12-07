@@ -54,11 +54,62 @@ constexpr int kMaxHarmLag = 8 * kMaxPeriodFrames;
 // Rhythm structure
 // ---------------------------------------------------------------------------
 
-/// We assume 4/4. Triple meters are an honest known limitation of v1.
+/// Legacy 4/4 weight-table dimensions (kept for file compatibility).
 constexpr int kBeatsPerBar   = 4;
 constexpr int kStepsPerBeat  = 4;     ///< Sixteenth-note grid.
 constexpr int kStepsPerBar   = kBeatsPerBar * kStepsPerBeat;
 constexpr int kBarsPerPhrase = 8;     ///< Fills land at the end of an 8-bar phrase.
+
+enum class Meter : int { FourFour, ThreeFour, SixEight, TwelveEight };
+constexpr int kNumMeters = 4;
+constexpr Meter meterFromIndex(int i) {
+    return i >= 0 && i < kNumMeters ? static_cast<Meter>(i) : Meter::FourFour;
+}
+constexpr int beatsPerBar(Meter m) {
+    return m == Meter::ThreeFour ? 3 : m == Meter::SixEight ? 2 : 4;
+}
+constexpr int stepsPerBeat(Meter m) {
+    return m == Meter::SixEight || m == Meter::TwelveEight ? 6 : 4;
+}
+constexpr int stepsPerBar(Meter m) { return beatsPerBar(m) * stepsPerBeat(m); }
+constexpr int positiveModulo(int64_t n, int d) {
+    const int r = static_cast<int>(n % d);
+    return r < 0 ? r + d : r;
+}
+constexpr const char* meterName(Meter m) {
+    switch (m) {
+        case Meter::ThreeFour: return "3/4";
+        case Meter::SixEight: return "6/8";
+        case Meter::TwelveEight: return "12/8";
+        default: return "4/4";
+    }
+}
+// Reuse the style-specific 4/4 tables as templates. In 3/4 the last
+// two beats use the backbeat; in 6/8 the two beats are kick/backbeat.
+// Compound eighths use steps 0,2,4; the first offbeat uses cymbals only.
+constexpr int grooveRow(Meter m, int step) {
+    const int beat = step / stepsPerBeat(m);
+    const int sub = step % stepsPerBeat(m);
+    const int base = m == Meter::ThreeFour && beat == 2 ? 3 : beat;
+    if (stepsPerBeat(m) == 4) return base * 4 + sub;
+    constexpr int rows[] = {0, 1, 2, -1, 2, 3};
+    return rows[sub] < 0 ? -1 : base * 4 + rows[sub];
+}
+// Anchor fills at the end of the bar. Stretch each four-step source
+// beat over the six-step compound grid without duplicating hits.
+constexpr int fillRow(Meter m, int step) {
+    const int beat = step / stepsPerBeat(m);
+    const int sub = step % stepsPerBeat(m);
+    const int base = 4 - beatsPerBar(m) + beat;
+    if (stepsPerBeat(m) == 4) return base * 4 + sub;
+    constexpr int rows[] = {0, -1, 1, 2, -1, 3};
+    return rows[sub] < 0 ? -1 : base * 4 + rows[sub];
+}
+constexpr int meterFillStart(Meter m, int sourceStart) {
+    for (int i = 0; i < stepsPerBar(m); ++i)
+        if (fillRow(m, i) >= sourceStart) return i;
+    return stepsPerBar(m);
+}
 
 // ---------------------------------------------------------------------------
 // Drum vocabulary (General MIDI percussion map)

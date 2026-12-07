@@ -5,7 +5,7 @@
  *
  * Usage:
  *   vst3_check <drum_along.vst3> <input.wav> <out_events.csv> [--block N]
- *              [--class FX|Instrument] [--style 0..3]
+ *              [--class FX|Instrument] [--style 0..3] [--meter 4/4|3/4|6/8|12/8]
  *
  * It loads the bundle exactly as a DAW does (module -> factory -> component),
  * negotiates buses, activates, and calls process() block by block with real
@@ -39,7 +39,7 @@ using namespace Steinberg::Vst;
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: vst3_check <drum_along.vst3> <input.wav> <out_events.csv>"
-                             " [--block N] [--class FX|Instrument] [--style 0..3]\n");
+                             " [--block N] [--class FX|Instrument] [--style 0..3] [--meter 4/4|3/4|6/8|12/8]\n");
         return 2;
     }
     const std::string pluginPath = argv[1];
@@ -47,12 +47,19 @@ int main(int argc, char** argv) {
     const std::string outPath    = argv[3];
     int block = 512;
     int style = 0;
+    int meter = 0;
     std::string wantClass = "FX";
     for (int i = 4; i + 1 < argc; ++i) {
         if (std::string(argv[i]) == "--block") {
             block = std::clamp(std::atoi(argv[i + 1]), 16, 8192);
         } else if (std::string(argv[i]) == "--class") {
             wantClass = argv[i + 1];   // "FX" or "Instrument"
+        } else if (std::string(argv[i]) == "--meter") {
+            const std::string value = argv[i + 1];
+            meter = 0;
+            for (; meter < drumalong::kNumMeters; ++meter)
+                if (value == drumalong::meterName(drumalong::meterFromIndex(meter))) break;
+            if (meter == drumalong::kNumMeters) return 2;
         } else if (std::string(argv[i]) == "--style") {
             const char* value = argv[i + 1];
             if (value[0] < '0' || value[0] >= '0' + drumalong::vst::kNumStyles || value[1] != '\0') {
@@ -122,11 +129,13 @@ int main(int argc, char** argv) {
     data.prepare(*component, block, kSample32);
     EventList outEvents(4096);
     data.outputEvents = &outEvents;
-    ParameterChanges parameters(1);
+    ParameterChanges parameters(2);
     int32 parameterIndex = 0;
     int32 pointIndex = 0;
     parameters.addParameterData(drumalong::vst::kParamStyle, parameterIndex)
         ->addPoint(0, static_cast<double>(style) / (drumalong::vst::kNumStyles - 1), pointIndex);
+    parameters.addParameterData(drumalong::vst::kParamMeter, parameterIndex)
+        ->addPoint(0, static_cast<double>(meter) / (drumalong::kNumMeters - 1), pointIndex);
     data.inputParameterChanges = &parameters;
 
     // ---- Stream the song block by block ---------------------------------------------------

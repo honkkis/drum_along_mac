@@ -7,6 +7,7 @@
  * never change once a build has been shared.
  */
 
+#include "drumalong/Config.h"
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/vst/vsttypes.h"
 
@@ -27,12 +28,17 @@ enum ParamId : Steinberg::Vst::ParamID {
     kParamStyle   = 1,   ///< Rock, Alt Rock, Pop, Jazz.
     kParamOffset  = 2,   ///< Timing offset in ms, -50 .. +50 (negative = earlier).
     kParamChannel = 3,   ///< MIDI channel 1 .. 16 for the drum notes (default 10).
+    kParamMeter   = 4,   ///< Manual time signature; appended for old projects.
     kNumParams
 };
 
 /// Style list shown to the user, in parameter order. Index 0 is the base groove.
 static constexpr int kNumStyles = 4;
 static constexpr const char* kStyleFiles[kNumStyles] = {nullptr, "alt_rock.json", "pop.json", "jazz.json"};
+
+inline Meter meterFromNorm(double v) {
+    return meterFromIndex(static_cast<int>(v * (kNumMeters - 1) + 0.5));
+}
 
 /// Normalised <-> real conversions shared by processor and controller.
 inline double offsetFromNorm(double v)  { return v * 100.0 - 50.0; }

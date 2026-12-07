@@ -51,7 +51,7 @@ struct FrameState {
     int64_t beatNumber  = 0;      ///< Index of the last crossed beat.
 
     // ---- Bar ---------------------------------------------------------------
-    int downbeatSlot = 0;         ///< Beats with (beatNumber mod 4) == slot are "1".
+    int downbeatSlot = 0;         ///< Beats with (beatNumber mod beatsPerBar) == slot are "1".
 
     // ---- Intensity ---------------------------------------------------------
     float level         = 0.5f;   ///< 0 = softest moment of the song, 1 = loudest.
@@ -84,6 +84,7 @@ public:
 
     /// Forget everything: back to the state of a freshly prepared network.
     void reset();
+    void setMeter(Meter meter);
 
     /**
      * @brief Run one frame.
@@ -133,6 +134,7 @@ private:
     float  couplingScale() const;
 
     const Weights* w_ = nullptr;
+    Meter meter_ = Meter::FourFour;
 
     // ---- Onset front end scratch (sized in prepare) --------------------------
     Fft fft_;                        ///< Evaluates the onset DFT layer.

@@ -186,7 +186,7 @@ private:
 
 void usage() {
     std::fprintf(stderr,
-                 "usage: wav2mid <input.wav> <output_prefix> [--weights file.json] [--features out.daf]\n"
+                 "usage: wav2mid <input.wav> <output_prefix> [--weights file.json] [--features out.daf] [--meter 4/4|3/4|6/8|12/8]\n"
                  "               [--offset-ms X] [--block N]\n"
                  "       wav2mid --dump-weights <file.json>   (write the hand-written defaults)\n");
 }
@@ -218,6 +218,7 @@ int main(int argc, char** argv) {
     }
     const std::string inPath = argv[1];
     const std::string prefix = argv[2];
+    Meter meter = Meter::FourFour;
     std::string weightsPath;
     std::string featuresPath;
     float offsetMs  = 0.0f;
@@ -232,6 +233,12 @@ int main(int argc, char** argv) {
             offsetMs = static_cast<float>(std::atof(argv[++i]));
         } else if (a == "--block" && i + 1 < argc) {
             blockSize = std::clamp(std::atoi(argv[++i]), 16, 8192);
+        } else if (a == "--meter" && i + 1 < argc) {
+            const std::string value = argv[++i];
+            int j = 0;
+            for (; j < kNumMeters; ++j) if (value == meterName(meterFromIndex(j))) break;
+            if (j == kNumMeters) { usage(); return 2; }
+            meter = meterFromIndex(j);
         } else if (a == "--weights" && i + 1 < argc) {
             weightsPath = argv[++i];
         } else if (a == "--features" && i + 1 < argc) {
@@ -264,6 +271,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "error: engine.prepare failed: %s\n", prepError.c_str());
         return 1;
     }
+    engine.setMeter(meter);
     engine.setOutputOffsetMs(offsetMs);
 
     // Musical weights (the editable spec) versus derived front-end tables.
