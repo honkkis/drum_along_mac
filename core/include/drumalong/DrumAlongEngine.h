@@ -38,7 +38,7 @@ namespace drumalong {
 struct StepInfo {
     int64_t globalStep = 0;     ///< Running sixteenth counter.
     double  timeSample = 0.0;   ///< Absolute output sample of the step.
-    int     stepInBar  = 0;     ///< 0..15.
+    int     stepInBar  = 0;     ///< Index within the selected meter's bar.
     int     phraseBar  = 0;     ///< 0..3 within the 4-bar phrase.
     bool    playing    = false; ///< False while waiting for the first downbeat.
     bool    fill       = false;
@@ -136,6 +136,10 @@ public:
     /// Select a style; takes effect on the next sixteenth. Audio-thread safe.
     void setStyle(int index);
 
+    /// Select meter on the processing thread; keep tempo and finish pending notes.
+    void setMeter(Meter meter);
+    Meter meter() const { return meter_; }
+
     /// Mute or unmute the drums. Listening continues, so it re-enters in time.
     void setPlaying(bool on) { enabled_.store(on, std::memory_order_relaxed); }
 
@@ -174,6 +178,7 @@ private:
     std::atomic<int>     activeStyle_{0};
     std::atomic<bool>    enabled_{true};
     Network              net_;
+    Meter                meter_ = Meter::FourFour;
     bool             prepared_ = false;
     IEngineObserver* observer_ = nullptr;
     EngineStats      stats_;

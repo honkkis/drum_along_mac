@@ -1,0 +1,148 @@
+name: Cross-platform VST3
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  apple-silicon:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build and run Steinberg's validator
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build --parallel 3 --target wav2mid drum_along vst3_check meter_test
+          ctest --test-dir build --output-on-failure
+      - name: Verify the installed bundle
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/Plug Ins"
+          bundle="$scratch/Plug Ins/drum_along.vst3"
+          ditto build/VST3/Release/drum_along.vst3 "$bundle"
+          lipo "$bundle/Contents/MacOS/drum_along" -verify_arch arm64
+          codesign --verify --strict "$bundle"
+          resources="$bundle/Contents/Resources"
+          test -s "$resources/moduleinfo.json"
+          for file in drummer.json beatnet.json styles/{rock,alt_rock,pop,jazz}.json; do
+            cmp "weights/$file" "$resources/weights/$file"
+          done
+
+          cd "$scratch"
+          python3 "$root/scripts/make_smoke_wav.py" input.wav
+          "$root/build/wav2mid" input.wav expected --weights "$root/weights/drummer.json"
+          "$root/build/wav2mid" input.wav fallback
+          test "$(wc -l < expected_events.csv)" -gt 1
+          if cmp -s expected_events.csv fallback_events.csv; then
+            echo "The fixture must distinguish bundled weights from built-in defaults."
+            exit 1
+          fi
+          for variant in FX Instrument; do
+            "$root/build/bin/Release/vst3_check" "$bundle" input.wav "$variant.csv" --class "$variant"
+            diff -u expected_events.csv "$variant.csv"
+          done
+          previous=FX.csv
+          for style in 1 2 3; do
+            "$root/build/bin/Release/vst3_check" "$bundle" input.wav "style-$style.csv" --style "$style"
+            test "$(wc -l < "style-$style.csv")" -gt 1
+            if cmp -s "$previous" "style-$style.csv"; then
+              echo "Style $style produced the same MIDI as the previous style."
+              exit 1
+            fi
+            previous="style-$style.csv"
+          done
+
+          python3 "$root/tests/test_meter_midi.py" "$root/build/wav2mid" "$root/weights/drummer.json" input.wav --host "$root/build/bin/Release/vst3_check" --bundle "$bundle"
+
+          ditto -c -k --keepParent "$bundle" "$root/build/drum_along-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drum_along-macos-arm64
+          path: build/drum_along-macos-arm64.zip
+  linux-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and test core
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDRUMALONG_BUILD_VST3=OFF
+          cmake --build build --parallel 3
+          ctest --test-dir build --output-on-failure
+          python3 scripts/make_smoke_wav.py /tmp/drum-meter.wav
+          python3 tests/test_meter_midi.py build/wav2mid weights/drummer.json /tmp/drum-meter.wav
+          git worktree add --detach /tmp/drum-meter-baseline 31c4707c74447232f7d9fa690dcc904530d74fef
+          cmake -S /tmp/drum-meter-baseline -B /tmp/drum-meter-baseline/build -DCMAKE_BUILD_TYPE=Release -DDRUMALONG_BUILD_VST3=OFF
+          cmake --build /tmp/drum-meter-baseline/build --parallel 3
+          /tmp/drum-meter-baseline/build/wav2mid /tmp/drum-meter.wav /tmp/baseline --weights "$PWD/weights/drummer.json"
+          build/wav2mid /tmp/drum-meter.wav /tmp/current --weights "$PWD/weights/drummer.json" --meter 4/4
+          diff -u /tmp/baseline_events.csv /tmp/current_events.csv
+
+  windows-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build and run Steinberg's validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel 3 --target wav2mid drum_along vst3_check meter_test
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Verify the installed bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          wav2mid="$(find "$root/build" -name wav2mid.exe -print -quit)"
+          host="$(find "$root/build" -name vst3_check.exe -print -quit)"
+          test -f "$wav2mid"
+          test -f "$host"
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/Plug Ins"
+          bundle="$scratch/Plug Ins/drum_along.vst3"
+          cp -R build/VST3/Release/drum_along.vst3 "$bundle"
+          test -s "$bundle/Contents/x86_64-win/drum_along.vst3"
+          resources="$bundle/Contents/Resources"
+          test -s "$resources/moduleinfo.json"
+          for file in drummer.json beatnet.json styles/{rock,alt_rock,pop,jazz}.json; do
+            cmp "weights/$file" "$resources/weights/$file"
+          done
+          cd "$scratch"
+          python "$root/scripts/make_smoke_wav.py" input.wav
+          "$wav2mid" input.wav expected --weights "$root/weights/drummer.json"
+          "$wav2mid" input.wav fallback
+          test "$(wc -l < expected_events.csv)" -gt 1
+          if cmp -s expected_events.csv fallback_events.csv; then
+            echo "The fixture must distinguish bundled weights from built-in defaults."
+            exit 1
+          fi
+          python "$root/tests/test_meter_midi.py" "$(cygpath -w "$wav2mid")" "$(cygpath -w "$root/weights/drummer.json")" input.wav --host "$(cygpath -w "$host")" --bundle "$(cygpath -w "$bundle")"
+          "$host" "$bundle" input.wav FX.csv --class FX
+          previous=FX.csv
+          for style in 1 2 3; do
+            "$host" "$bundle" input.wav "style-$style.csv" --style "$style"
+            test "$(wc -l < "style-$style.csv")" -gt 1
+            if cmp -s "$previous" "style-$style.csv"; then
+              echo "Style $style produced the same MIDI as the previous style."
+              exit 1
+            fi
+            previous="style-$style.csv"
+          done
+      - name: Package Windows VST3
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build/VST3/Release/drum_along.vst3 -DestinationPath build/drum_along-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drum_along-windows-x64
+          path: build/drum_along-windows-x64.zip

@@ -24,11 +24,6 @@ inline int64_t floorDiv(int64_t a, int64_t b) {
     return q;
 }
 
-/// Non-negative modulo 4.
-inline int mod4(int64_t n) {
-    const int r = static_cast<int>(n % 4);
-    return (r < 0) ? r + 4 : r;
-}
 
 } // namespace
 
@@ -57,6 +52,7 @@ bool DrumAlongEngine::prepare(double sampleRate, int maxBlockSize,
     styles_.clear();          // Styles are realized per sample rate: re-add after prepare().
     activeStyle_.store(0, std::memory_order_relaxed);
 
+    net_.setMeter(meter_);
     if (!net_.prepare(&weights_)) {
         if (error) *error = "network rejected the realized weights";
         return false;
@@ -123,6 +119,17 @@ int DrumAlongEngine::addStyle(const std::string& path, std::string* error) {
 
 void DrumAlongEngine::setStyle(int index) {
     activeStyle_.store(std::clamp(index, 0, static_cast<int>(styles_.size())), std::memory_order_relaxed);
+}
+
+void DrumAlongEngine::setMeter(Meter meter) {
+    if (meter_ == meter) return;
+    meter_ = meter;
+    net_.setMeter(meter);
+    // Do not discard queued note-offs; let the old hits finish.
+    planning_ = armed_ = playing_ = false;
+    grooveLatched_ = satOut_ = barHadFill_ = pendingCrash_ = false;
+    fillVariant_ = -1;
+    realignPhrase_ = true;
 }
 
 void DrumAlongEngine::setOutputOffsetMs(float ms) {
@@ -244,8 +251,8 @@ void DrumAlongEngine::runFrame() {
     const double c              = s.centerSample;
     const double hop            = weights_.hopSamples;
     const double samplesPerBeat = static_cast<double>(s.periodFrames) * hop;
-    const double stepSamples    = samplesPerBeat / kStepsPerBeat;
-    const int64_t gridStep      = static_cast<int64_t>(std::floor(B * kStepsPerBeat));
+    const double stepSamples    = samplesPerBeat / stepsPerBeat(meter_);
+    const int64_t gridStep      = static_cast<int64_t>(std::floor(B * stepsPerBeat(meter_)));
 
     if (!planning_) {
         // Fresh lock: start counting from the current grid position and
@@ -274,15 +281,15 @@ void DrumAlongEngine::runFrame() {
         // +1/6 beat), the "e" and "a" toward theirs (up to +1/12 beat).
         // Delays only, and always smaller than the gap to the next step, so
         // steps stay in order.
-        const int stepInBeat = static_cast<int>(((g % kStepsPerBeat) + kStepsPerBeat) % kStepsPerBeat);
+        const int stepInBeat = static_cast<int>(((g % stepsPerBeat(meter_)) + stepsPerBeat(meter_)) % stepsPerBeat(meter_));
         const Weights& gw = grooveWeights();
         double swing = 0.0;
-        if (stepInBeat == 2) {
+        if (stepsPerBeat(meter_) == 4 && stepInBeat == 2) {
             swing = gw.swing8 / 6.0;
-        } else if (stepInBeat == 1 || stepInBeat == 3) {
+        } else if (stepsPerBeat(meter_) == 4 && (stepInBeat == 1 || stepInBeat == 3)) {
             swing = gw.swing16 / 12.0;
         }
-        const double T = c + (static_cast<double>(g) / kStepsPerBeat + swing - B) * samplesPerBeat;
+        const double T = c + (static_cast<double>(g) / stepsPerBeat(meter_) + swing - B) * samplesPerBeat;
         if (T >= horizon) {
             break;
         }
@@ -314,12 +321,12 @@ void DrumAlongEngine::planStep(int64_t globalStep, double timeSample, const Fram
     // -----------------------------------------------------------------------
     // Where are we in the bar and in the phrase?
     // -----------------------------------------------------------------------
-    const int64_t beat       = floorDiv(globalStep, kStepsPerBeat);
-    const int     stepInBeat = static_cast<int>(globalStep - beat * kStepsPerBeat);
+    const int64_t beat       = floorDiv(globalStep, stepsPerBeat(meter_));
+    const int     stepInBeat = static_cast<int>(globalStep - beat * stepsPerBeat(meter_));
     const int64_t relBeat    = beat - s.downbeatSlot;
-    const int     beatInBar  = mod4(relBeat);
-    const int64_t barIndex   = floorDiv(relBeat, kBeatsPerBar);
-    const int     stepInBar  = beatInBar * kStepsPerBeat + stepInBeat;
+    const int     beatInBar  = positiveModulo(relBeat, beatsPerBar(meter_));
+    const int64_t barIndex   = floorDiv(relBeat, beatsPerBar(meter_));
+    const int     stepInBar  = beatInBar * stepsPerBeat(meter_) + stepInBeat;
 
     bool crashFromFill = false;
     if (stepInBar == 0) {
@@ -417,7 +424,7 @@ void DrumAlongEngine::planStep(int64_t globalStep, double timeSample, const Fram
     // -----------------------------------------------------------------------
     const float level  = s.level;
     const bool  inFill = fillVariant_ >= 0 && phraseBar == kBarsPerPhrase - 1 &&
-                         stepInBar >= fillStart_;
+                         stepInBar >= meterFillStart(meter_, fillStart_);
     const bool  crash  = stepInBar == 0 &&
                          (pendingCrash_ || (crashFromFill && level >= w.crashLevel));
     if (crash) {
@@ -441,7 +448,8 @@ void DrumAlongEngine::planStep(int64_t globalStep, double timeSample, const Fram
     if (inFill) {
         const Matrix& table = w.fillVelocity[static_cast<size_t>(fillVariant_)];
         for (int d = 0; d < kNumDrums; ++d) {
-            const float v = table.at(stepInBar, d);
+            const int row = fillRow(meter_, stepInBar);
+            const float v = row < 0 ? 0.0f : table.at(row, d);
             if (v > 0.0f) {
                 hit(d, v);
             }
@@ -449,15 +457,18 @@ void DrumAlongEngine::planStep(int64_t globalStep, double timeSample, const Fram
         // A pickup is too small to deserve a crash after it.
         barHadFill_ = fillVariant_ != kFillPickup;
     } else {
-        for (int d = 0; d < kNumDrums; ++d) {
+        const int row = grooveRow(meter_, stepInBar);
+        for (int d = 0; row >= 0 && d < kNumDrums; ++d) {
+            if (stepsPerBeat(meter_) == 6 && stepInBeat == 2 &&
+                d != kClosedHat && d != kOpenHat && d != kRide && d != kPedalHat) continue;
             // A crash replaces the cymbal that would have played on the 1.
             if (crash && (d == kClosedHat || d == kOpenHat || d == kRide)) {
                 continue;
             }
-            const bool on = grooveLevel_ >= w.hitOnLevel.at(stepInBar, d) &&
-                            grooveLevel_ <  w.hitOffLevel.at(stepInBar, d);
+            const bool on = grooveLevel_ >= w.hitOnLevel.at(row, d) &&
+                            grooveLevel_ <  w.hitOffLevel.at(row, d);
             if (on) {
-                hit(d, w.velocity.at(stepInBar, d));
+                hit(d, w.velocity.at(row, d));
             }
         }
         if (crash) {

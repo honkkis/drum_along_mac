@@ -40,6 +40,13 @@ tresult PLUGIN_API DrumAlongController::initialize(FUnknown* context) {
     // MIDI channel for the drum notes (GM drums live on channel 10).
     parameters.addParameter(new RangeParameter(STR16("MIDI Channel"), kParamChannel, nullptr,
                                                1.0, 16.0, 10.0, 15, ParameterInfo::kCanAutomate));
+    auto* meter = new StringListParameter(STR16("Time Signature"), kParamMeter, nullptr,
+                                          ParameterInfo::kCanAutomate | ParameterInfo::kIsList);
+    meter->appendString(STR16("4/4"));
+    meter->appendString(STR16("3/4"));
+    meter->appendString(STR16("6/8"));
+    meter->appendString(STR16("12/8"));
+    parameters.addParameter(meter);
     return kResultOk;
 }
 
@@ -50,8 +57,8 @@ tresult PLUGIN_API DrumAlongController::setComponentState(IBStream* state) {
     }
     IBStreamer s(state, kLittleEndian);
     double v[kNumParams] = {};
-    for (double& x : v) {
-        if (!s.readDouble(x)) {
+    for (int i = 0; i < 4; ++i) {
+        if (!s.readDouble(v[i])) {
             return kResultFalse;
         }
     }
@@ -59,6 +66,8 @@ tresult PLUGIN_API DrumAlongController::setComponentState(IBStream* state) {
     setParamNormalized(kParamStyle, v[1]);
     setParamNormalized(kParamOffset, v[2]);
     setParamNormalized(kParamChannel, v[3]);
+    if (!s.readDouble(v[4])) v[4] = 0.0;
+    setParamNormalized(kParamMeter, v[4]);
     return kResultOk;
 }
 

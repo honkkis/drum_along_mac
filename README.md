@@ -8,8 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kemerd/drum_along/releases/latest"><img src="https://img.shields.io/github/v/release/Kemerd/drum_along?style=flat-square&label=download&color=3987e5" alt="Download the latest release"></a>
+  <a href="https://github.com/honkkis/drum_along_mac/actions/workflows/macos.yml"><img src="https://github.com/honkkis/drum_along_mac/actions/workflows/macos.yml/badge.svg" alt="Cross-platform build and tests"></a>
   <img src="https://img.shields.io/badge/Windows-x64-3a3a37?style=flat-square" alt="Windows x64">
+  <img src="https://img.shields.io/badge/macOS-arm64-3a3a37?style=flat-square" alt="macOS Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3a3a37?style=flat-square" alt="MIT license"></a>
 </p>
 
@@ -35,11 +36,13 @@ Metronomes have no feel. Drum loops don't listen. This one does, and it never as
 
 ## Get it
 
-1. Download the zip from [**Releases**](https://github.com/Kemerd/drum_along/releases/latest).
-2. Copy the `drum_along.vst3` folder into `C:\Program Files\Common Files\VST3`.
-3. Rescan plug-ins in your DAW.
+This fork of [Kemerd/drum_along](https://github.com/Kemerd/drum_along) uses a shared engine and VST3 implementation for Windows x64 and macOS Apple Silicon. See the [CI builds](https://github.com/honkkis/drum_along_mac/actions/workflows/macos.yml) for test status and downloadable artifacts from successful jobs.
 
-You need 64-bit Windows and a CPU with AVX2, which is nearly anything from the last decade. macOS and Linux builds don't exist yet.
+- **Windows x64 (AVX2):** extract the ZIP and copy the entire `drum_along.vst3` bundle to `C:\Program Files\Common Files\VST3`.
+- **macOS ARM64 (macOS 15+):** extract the ZIP and copy the entire bundle to `~/Library/Audio/Plug-Ins/VST3`. These CI builds are ad-hoc signed, not notarized. See [macOS build and install instructions](docs/MACOS.md) for a local build.
+- Rescan plugins in your DAW. Do not copy only the binary; the model files are part of the bundle.
+
+The [upstream releases](https://github.com/Kemerd/drum_along/releases) are separate from this fork.
 
 ## Plug it in
 
@@ -64,6 +67,7 @@ The bundle has two plug-ins. Pick the one your DAW likes.
 | **Style** | Rock, Alt Rock, Pop or Jazz. |
 | **Timing Offset** | -50 to +50 ms. Go negative to cancel your drum plug-in's latency. |
 | **MIDI Channel** | 1 to 16. Default is 10, the General MIDI drum channel. |
+| **Time Signature** | Manual selection: 4/4 (default), 3/4, 6/8, 12/8. |
 
 ## How it works
 
@@ -96,21 +100,26 @@ Good enough to jam with. Not a session drummer. The honest list:
 - **The "&" still fools it.** A heavily syncopated riff can put it half a beat off.
 - **Intros are hard.** It can come in too early on a long drumless intro, or take its time on a short one.
 - **Tempo changes take a moment.** After a clean stop it finds the new tempo in about 7 seconds. Without a stop it takes longer, and keeps the old tempo until it's sure.
-- **It only knows 4/4.**
+- **Manual time signatures.** 4/4, 3/4, 6/8 and 12/8 are selectable. The learned beat model has not been retrained for non-4/4 meters; their tracking accuracy is experimental.
 - **It passes Steinberg's validator**, all 94 tests, but it hasn't been played in every DAW.
 
 ## Build it yourself
 
-You need Visual Studio 2022 and CMake 3.25 or newer.
+On macOS, follow the [Apple Silicon build instructions](docs/MACOS.md). On Windows, you need Visual Studio 2022 and CMake 3.25 or newer.
 
 ```bash
-git clone --recursive https://github.com/Kemerd/drum_along
-cd drum_along
+git clone --recursive https://github.com/honkkis/drum_along_mac.git
+cd drum_along_mac
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
+cmake --build build --config Release --target wav2mid drum_along vst3_check meter_test
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 The plug-in lands in `build/VST3/Release/drum_along.vst3`. To retrain the network or tune the weights, start with [`docs/NOTES.md`](docs/NOTES.md).
+
+## Development and testing
+
+`main` is the shared stable branch; use short-lived feature branches for changes. The same workflow builds and validates the VST3 on Windows and macOS and runs the core and MIDI regression tests on Linux. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 

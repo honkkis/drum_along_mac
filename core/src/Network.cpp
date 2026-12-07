@@ -23,11 +23,6 @@ inline double wrapHalf(double x) {
     return x - std::floor(x + 0.5);
 }
 
-/// Non-negative modulo 4, safe for negative beat numbers.
-inline int mod4(int64_t n) {
-    const int r = static_cast<int>(n % 4);
-    return (r < 0) ? r + 4 : r;
-}
 
 /**
  * @brief Sub-sample peak refinement by fitting a parabola through 3 points.
@@ -1147,6 +1142,14 @@ void Network::updatePhase(bool tempoChanged) {
 // ---------------------------------------------------------------------------
 // Downbeat slots
 // ---------------------------------------------------------------------------
+void Network::setMeter(Meter meter) {
+    if (meter_ == meter) return;
+    meter_ = meter;
+    clearDownbeat();
+    downbeatSlot_ = 0;
+    state_.downbeatSlot = 0;
+}
+
 void Network::updateDownbeat() {
     const Weights& w = *w_;
     const int64_t  t = frame_;
@@ -1173,11 +1176,11 @@ void Network::updateDownbeat() {
             const float a = w.accentLowWeight    * lowX_[ij] +
                             w.accentAllWeight    * xRaw_[ij] +
                             w.accentHarmWeight   * hX_[ij] +
-                            w.beatDownbeatWeight * downHist_[ij];
+                            (meter_ == Meter::FourFour ? w.beatDownbeatWeight : 0.0f) * downHist_[ij];
             accent = std::max(accent, a);
         }
 
-        const int slot = mod4(pb.beat);
+        const int slot = positiveModulo(pb.beat, beatsPerBar(meter_));
         slotAccent_[slot] = w.downbeatDecay * slotAccent_[slot] + accent;
         if (slotUpdates_[slot] < std::numeric_limits<int>::max()) {
             ++slotUpdates_[slot];
@@ -1192,14 +1195,14 @@ void Network::updateDownbeat() {
     }
 
     // Evidence gate: every slot must have been heard enough times.
-    for (int i = 0; i < kBeatsPerBar; ++i) {
+    for (int i = 0; i < beatsPerBar(meter_); ++i) {
         if (slotUpdates_[i] < w.downbeatMinUpdates) {
             return;
         }
     }
 
     int best = 0;
-    for (int i = 1; i < kBeatsPerBar; ++i) {
+    for (int i = 1; i < beatsPerBar(meter_); ++i) {
         if (slotAccent_[i] > slotAccent_[best]) {
             best = i;
         }

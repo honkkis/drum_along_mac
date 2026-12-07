@@ -5,6 +5,7 @@
  *
  * Usage:
  *   vst3_check <drum_along.vst3> <input.wav> <out_events.csv> [--block N]
+ *              [--class FX|Instrument] [--style 0..3] [--meter 4/4|3/4|6/8|12/8]
  *
  * It loads the bundle exactly as a DAW does (module -> factory -> component),
  * negotiates buses, activates, and calls process() block by block with real
@@ -13,10 +14,12 @@
  */
 
 #include "../common/WavIO.h"
+#include "pluginids.h"
 
 #include "public.sdk/source/vst/hosting/eventlist.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/module.h"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/vst/hosting/plugprovider.h"
 #include "public.sdk/source/vst/hosting/processdata.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
@@ -35,19 +38,35 @@ using namespace Steinberg::Vst;
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: vst3_check <drum_along.vst3> <input.wav> <out_events.csv> [--block N]\n");
+        std::fprintf(stderr, "usage: vst3_check <drum_along.vst3> <input.wav> <out_events.csv>"
+                             " [--block N] [--class FX|Instrument] [--style 0..3] [--meter 4/4|3/4|6/8|12/8]\n");
         return 2;
     }
     const std::string pluginPath = argv[1];
     const std::string wavPath    = argv[2];
     const std::string outPath    = argv[3];
     int block = 512;
+    int style = 0;
+    int meter = 0;
     std::string wantClass = "FX";
     for (int i = 4; i + 1 < argc; ++i) {
         if (std::string(argv[i]) == "--block") {
             block = std::clamp(std::atoi(argv[i + 1]), 16, 8192);
         } else if (std::string(argv[i]) == "--class") {
             wantClass = argv[i + 1];   // "FX" or "Instrument"
+        } else if (std::string(argv[i]) == "--meter") {
+            const std::string value = argv[i + 1];
+            meter = 0;
+            for (; meter < drumalong::kNumMeters; ++meter)
+                if (value == drumalong::meterName(drumalong::meterFromIndex(meter))) break;
+            if (meter == drumalong::kNumMeters) return 2;
+        } else if (std::string(argv[i]) == "--style") {
+            const char* value = argv[i + 1];
+            if (value[0] < '0' || value[0] >= '0' + drumalong::vst::kNumStyles || value[1] != '\0') {
+                std::fprintf(stderr, "error: --style must be between 0 and %d\n", drumalong::vst::kNumStyles - 1);
+                return 2;
+            }
+            style = value[0] - '0';
         }
     }
 
@@ -110,6 +129,14 @@ int main(int argc, char** argv) {
     data.prepare(*component, block, kSample32);
     EventList outEvents(4096);
     data.outputEvents = &outEvents;
+    ParameterChanges parameters(2);
+    int32 parameterIndex = 0;
+    int32 pointIndex = 0;
+    parameters.addParameterData(drumalong::vst::kParamStyle, parameterIndex)
+        ->addPoint(0, static_cast<double>(style) / (drumalong::vst::kNumStyles - 1), pointIndex);
+    parameters.addParameterData(drumalong::vst::kParamMeter, parameterIndex)
+        ->addPoint(0, static_cast<double>(meter) / (drumalong::kNumMeters - 1), pointIndex);
+    data.inputParameterChanges = &parameters;
 
     // ---- Stream the song block by block ---------------------------------------------------
     struct Rec { double t; int note; int vel; int on; };
@@ -127,6 +154,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "error: process() failed at sample %zu\n", start);
             return 1;
         }
+        data.inputParameterChanges = nullptr;
         for (int32 i = 0; i < outEvents.getEventCount(); ++i) {
             Event e{};
             if (outEvents.getEvent(i, e) != kResultOk) {
