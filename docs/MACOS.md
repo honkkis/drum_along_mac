@@ -7,7 +7,8 @@ git clone --recursive https://github.com/honkkis/drum_along_mac.git
 cd drum_along_mac
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
-cmake --build build --target wav2mid drum_along vst3_check
+cmake --build build --target wav2mid drum_along vst3_check meter_test
+ctest --test-dir build --output-on-failure
 ```
 
 For an existing checkout, run `git submodule update --init --recursive` before configuring. For a CLI-only build, set `DRUMALONG_BUILD_VST3=OFF` in a separate build directory.
