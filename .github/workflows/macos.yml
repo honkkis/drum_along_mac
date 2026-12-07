@@ -25,7 +25,7 @@ jobs:
           mkdir "$scratch/Plug Ins"
           bundle="$scratch/Plug Ins/drum_along.vst3"
           ditto build/VST3/Release/drum_along.vst3 "$bundle"
-          lipo -verify_arch arm64 "$bundle/Contents/MacOS/drum_along"
+          lipo "$bundle/Contents/MacOS/drum_along" -verify_arch arm64
           codesign --verify --strict "$bundle"
           resources="$bundle/Contents/Resources"
           test -s "$resources/moduleinfo.json"
