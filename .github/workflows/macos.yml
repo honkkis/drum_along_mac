@@ -16,7 +16,8 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
-          cmake --build build --parallel 3 --target wav2mid drum_along vst3_check
+          cmake --build build --parallel 3 --target wav2mid drum_along vst3_check meter_test
+          ctest --test-dir build --output-on-failure
       - name: Verify the installed bundle
         run: |
           set -euo pipefail
@@ -57,8 +58,29 @@ jobs:
             previous="style-$style.csv"
           done
 
+          python3 "$root/tests/test_meter_midi.py" "$root/build/wav2mid" "$root/weights/drummer.json" input.wav --host "$root/build/bin/Release/vst3_check" --bundle "$bundle"
+
           ditto -c -k --keepParent "$bundle" "$root/build/drum_along-macos-arm64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: drum_along-macos-arm64
           path: build/drum_along-macos-arm64.zip
+  linux-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and test core
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDRUMALONG_BUILD_VST3=OFF
+          cmake --build build --parallel 3
+          ctest --test-dir build --output-on-failure
+          python3 scripts/make_smoke_wav.py /tmp/drum-meter.wav
+          python3 tests/test_meter_midi.py build/wav2mid weights/drummer.json /tmp/drum-meter.wav
+          git worktree add --detach /tmp/drum-meter-baseline 31c4707c74447232f7d9fa690dcc904530d74fef
+          cmake -S /tmp/drum-meter-baseline -B /tmp/drum-meter-baseline/build -DCMAKE_BUILD_TYPE=Release -DDRUMALONG_BUILD_VST3=OFF
+          cmake --build /tmp/drum-meter-baseline/build --parallel 3
+          /tmp/drum-meter-baseline/build/wav2mid /tmp/drum-meter.wav /tmp/baseline --weights "$PWD/weights/drummer.json"
+          build/wav2mid /tmp/drum-meter.wav /tmp/current --weights "$PWD/weights/drummer.json" --meter 4/4
+          diff -u /tmp/baseline_events.csv /tmp/current_events.csv

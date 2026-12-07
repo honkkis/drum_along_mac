@@ -156,9 +156,10 @@ public:
         if (st.playing && firstPlaySeconds < 0.0) {
             firstPlaySeconds = st.timeSample / sr_;
         }
-        if (st.fill && st.stepInBar == 12) {
+        if (st.fill && !previousFill_) {
             ++fills;
         }
+        previousFill_ = st.fill;
         if (st.crash) {
             ++crashes;
         }
@@ -179,6 +180,7 @@ public:
     FILE*  features_ = nullptr;   ///< Optional training export (owned by main).
 
 private:
+    bool previousFill_ = false;
     FILE*  frames_ = nullptr;
     FILE*  steps_  = nullptr;
     double sr_     = 1.0;
